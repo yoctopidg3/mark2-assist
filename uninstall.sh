@@ -65,7 +65,7 @@ for svc in "${USER_SERVICES[@]}"; do
 done
 
 # System-level services
-for svc in mark2-xvf3510-init; do
+for svc in mark2-xvf3510-init mark2-fan; do
     sudo systemctl stop    "$svc" 2>/dev/null || true
     sudo systemctl disable "$svc" 2>/dev/null || true
     sudo rm -f "/etc/systemd/system/${svc}.service"
@@ -143,6 +143,7 @@ section "Removing system scripts"
 sudo rm -f /usr/local/bin/mark2-status
 sudo rm -f /usr/local/bin/mark2-wait-pipewire
 sudo rm -f /usr/local/bin/mark2-xvf-post-wp.sh
+sudo rm -f /usr/local/bin/mark2-fan
 sudo rm -f /usr/local/bin/setup_mclk
 sudo rm -f /usr/local/bin/setup_bclk
 sudo rm -f /etc/update-motd.d/10-mark2

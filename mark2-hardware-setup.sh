@@ -227,8 +227,28 @@ configure_boot_config() {
         log "  Already present: dtparam=i2c_arm=on"
     fi
 
-    # Add dtoverlay lines for SJ201, buttons and PWM fan
-    for overlay in sj201 sj201-buttons-overlay sj201-rev10-pwm-fan-overlay; do
+    # Add dtoverlay lines for SJ201 and buttons.
+    # On a Pi 4 the PWM fan overlay is left out: the fan (GPIO13) is the second
+    # channel of the PWM block that drives the LED ring (GPIO12) and shares its
+    # FIFO, so once the kernel fan driver starts only the first LED gets data.
+    # mark2-fan.service runs the fan as a plain GPIO instead. Pi 5 is untested
+    # and keeps the overlay.
+    local overlays="sj201 sj201-buttons-overlay"
+    if [ -n "$PI5_SUFFIX" ]; then
+        overlays="${overlays} sj201-rev10-pwm-fan-overlay"
+    else
+        sudo sed -i -E 's/^(dtoverlay=sj201-rev10-pwm-fan-overlay)$/#\1  # conflicts with the LED ring/' "$BOOT_CONFIG"
+        # Onboard headphone audio reprograms the PWM clock the LED ring uses as
+        # soon as an audio session starts, and the ring goes dark. The SJ201
+        # handles all sound, so turn it off.
+        if grep -q "^dtparam=audio=" "$BOOT_CONFIG"; then
+            sudo sed -i 's/^dtparam=audio=.*/dtparam=audio=off/' "$BOOT_CONFIG"
+        else
+            echo "dtparam=audio=off" | sudo tee -a "$BOOT_CONFIG" > /dev/null
+        fi
+        log "  Set: dtparam=audio=off, PWM fan overlay not used (LED ring)"
+    fi
+    for overlay in $overlays; do
         overlay_line="dtoverlay=${overlay}${PI5_SUFFIX}"
         if ! grep -q "^${overlay_line}$" "$BOOT_CONFIG"; then
             echo "$overlay_line" | sudo tee -a "$BOOT_CONFIG" > /dev/null
@@ -298,7 +318,7 @@ setup_sj201_venv() {
         Adafruit-Blinka \
         adafruit-circuitpython-neopixel \
         smbus2 \
-        gpiod || warn "Some pip packages failed - GPIO may work via system-site-packages"
+        'gpiod>=2.2.2,<3' || warn "Some pip packages failed - GPIO may work via system-site-packages"
 }
 
 setup_led_sudo() {
@@ -356,6 +376,28 @@ download_sj201_firmware() {
     fi
 
     sudo chown -R "${CURRENT_USER}:${CURRENT_USER}" "$WORK_DIR"
+}
+
+install_fan_service() {
+    # Pi 4 only: replaces the kernel PWM fan overlay (see configure_boot_config).
+    [ -z "$PI5_SUFFIX" ] || return 0
+    sudo install -m 0755 "${SCRIPT_DIR}/lib/mark2-fan.sh" /usr/local/bin/mark2-fan
+    sudo tee /etc/systemd/system/mark2-fan.service > /dev/null << 'EOF'
+[Unit]
+Description=Mark II fan control (on/off by temperature, GPIO13 active-low)
+
+[Service]
+ExecStart=/usr/local/bin/mark2-fan
+ExecStopPost=/usr/bin/pinctrl set 13 op dl
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    sudo systemctl daemon-reload
+    sudo systemctl enable mark2-fan.service 2>/dev/null
+    log "Fan service installed (on at 55C, off at 45C)"
 }
 
 create_sj201_service() {
@@ -581,6 +623,7 @@ configure_modules_load
 setup_sj201_venv
 setup_led_sudo
 download_sj201_firmware
+install_fan_service
 create_sj201_service
 configure_wireplumber
 cleanup_vocalfusion_src

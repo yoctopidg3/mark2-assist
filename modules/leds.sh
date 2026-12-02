@@ -23,8 +23,14 @@ fi
 
 apt_install python3-spidev python3-libgpiod python3-smbus2 i2c-tools socat
 
-# Install NeoPixel library (required for GPIO12 WS2812 LED ring)
-pip3 install --break-system-packages --quiet adafruit-circuitpython-neopixel rpi_ws281x adafruit-blinka 2>/dev/null || true
+# The LED daemon runs as root with the system Python, so its libraries must be
+# installed for root. Debian's python3-libgpiod is too old for Blinka and pip
+# cannot replace a Debian-owned package: --ignore-installed puts a newer copy in
+# /usr/local, which wins on the import path and survives apt upgrades.
+sudo python3 -m pip install --quiet --break-system-packages --root-user-action=ignore \
+    --ignore-installed 'gpiod>=2.2.2,<3' || warn "gpiod install failed: LED ring will not start"
+sudo python3 -m pip install --quiet --break-system-packages --root-user-action=ignore \
+    adafruit-circuitpython-neopixel rpi_ws281x adafruit-blinka || warn "NeoPixel install failed: LED ring will not start"
 
 LED_SCRIPT="${MARK2_DIR}/led_control.py"
 LED_EVENT_SCRIPT="${MARK2_DIR}/led_event_handler.py"

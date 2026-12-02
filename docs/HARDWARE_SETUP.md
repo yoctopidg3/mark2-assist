@@ -60,7 +60,8 @@ Several hardware interfaces must be enabled:
 | `dtparam=i2c_arm=on` | I2C bus for SJ201 LED ring (APA102 via I2C) and TAS5806 amp |
 | `dtoverlay=sj201` | Loads the VocalFusion sound card device tree |
 | `dtoverlay=sj201-buttons-overlay` | Loads button GPIO mappings |
-| `dtoverlay=sj201-rev10-pwm-fan-overlay` | PWM fan on rev10 boards |
+| `dtoverlay=sj201-rev10-pwm-fan-overlay-pi5` | PWM fan, Pi 5 only. On a Pi 4 it shares a PWM block with the LED ring and corrupts it, so `mark2-fan.service` switches the fan on GPIO13 instead |
+| `dtparam=audio=off` | Onboard headphone audio off (Pi 4): it reprograms the PWM clock the LED ring depends on |
 | `dtoverlay=rpi-backlight` | DSI display backlight control |
 | `dtoverlay=vc4-kms-dsi-waveshare-800x480` | Waveshare 4.3" 800×480 DSI display |
 | `dtoverlay=vc4-kms-v3d` | Full KMS GPU driver (required for Weston) |
