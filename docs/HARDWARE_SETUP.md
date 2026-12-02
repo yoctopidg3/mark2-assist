@@ -36,13 +36,18 @@ which is important for reliable SPI and I2C operation.
 The XVF-3510 microphone array requires a custom kernel module (`vocalfusion-soundcard.ko`)
 to appear as an ALSA sound card.
 
+It is built with DKMS, using the `dkms.conf` the driver ships:
+
 ```
 git clone https://github.com/OpenVoiceOS/VocalFusionDriver /usr/src/vocalfusion
-cd /usr/src/vocalfusion/driver
-make -j$(nproc) KDIR=/lib/modules/$(uname -r)/build all
-cp vocalfusion-soundcard.ko /lib/modules/$(uname -r)/
-depmod -a
+cp -r /usr/src/vocalfusion/driver /usr/src/vocalfusion-soundcard-0.0.2
+dkms add     -m vocalfusion-soundcard -v 0.0.2
+dkms install -m vocalfusion-soundcard -v 0.0.2 -k <each installed kernel with headers>
 ```
+
+The module is built for every installed kernel, not only the running one,
+because the system upgrade in step 1 can install a newer kernel that only
+boots after the reboot. Check with `dkms status`.
 
 The DTBO overlay files (device tree binary overlays) are copied to `/boot/firmware/overlays/`:
 - `sj201.dtbo` — main SJ201 device tree overlay
@@ -124,19 +129,20 @@ Configuration file: `~/.config/wireplumber/wireplumber.conf.d/90-sj201-profile.c
 The `pro-audio` profile exposes all audio channels individually, giving LVA
 satellite direct access to the mic array capture stream.
 
-### 11. VocalFusion kernel watchdog
+### 11. Kernel updates
 
-Since the VocalFusion module must be compiled against the running kernel, any kernel
-update will invalidate the compiled module. The watchdog service handles this:
+The VocalFusion module must be compiled for each kernel. DKMS does this when a
+kernel and its headers are installed, from the source kept in
+`/usr/src/vocalfusion-soundcard-<version>`, so it needs no network and nothing
+has to run at boot. If the microphone is missing after a kernel update:
 
-- **`/etc/systemd/system/mark2-vocalfusion-watchdog.service`** — runs at boot before
-  sj201.service, checks if the compiled module matches the current kernel, and rebuilds
-  it if not
-- **`~/.config/mark2/rebuild-vocalfusion.sh`** — the rebuild script itself
+```
+sudo dkms autoinstall -k "$(uname -r)"
+sudo dkms status
+```
 
 A weekly cron job (`/etc/cron.d/mark2-updates`) runs `sudo apt upgrade` every Sunday
-at 03:00 to keep the system updated. Kernel updates will trigger a module rebuild on
-the next boot.
+at 03:00 to keep the system updated. DKMS rebuilds the module as part of a kernel update.
 
 ---
 

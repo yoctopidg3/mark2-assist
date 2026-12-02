@@ -37,6 +37,18 @@ steps with automatic reboot handling.
 
 ---
 
+## Verifying an install
+
+```bash
+./install.sh --verify
+```
+
+Runs `lib/verify.sh`, a read-only check that exits non-zero if anything
+failed. It is handled before any other step of `install.sh`, so it writes no
+sudoers rule and does not touch the working tree. Hardware checks always run;
+the PipeWire and LVA checks run once `lva.service` exists, and use the audio
+device names from that unit file.
+
 ## Progress tracking
 
 Progress is stored in `~/.config/mark2/install-progress` (one file per step).
