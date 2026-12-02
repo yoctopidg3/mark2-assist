@@ -245,10 +245,20 @@ cat /tmp/mark2-face-event.json
 # Should contain: {"state": "idle", "ts": ...}
 ```
 
+### Verify the install
+```bash
+./install.sh --verify
+```
+Read-only: checks the kernel module, the SJ201 sound card, the amplifier, the
+audio and LED services and, once the satellite is installed, PipeWire and LVA.
+It stops nothing and plays nothing, and exits non-zero if a check fails.
+
 ### Hardware test
 ```bash
 ./mark2-hardware-test.sh
 ```
+Interactive: plays and records sound, lights the LED ring, waits for button
+presses. It stops the audio services while it runs.
 
 ---
 

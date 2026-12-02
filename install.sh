@@ -6,6 +6,7 @@
 #
 # Usage:
 #   ./install.sh
+#   ./install.sh --verify   read-only check of a finished install (lib/verify.sh)
 #
 # Steps:
 #   1. mark2-hardware-setup.sh  → SJ201 drivers, clocks, PipeWire profile
@@ -25,6 +26,11 @@ source "$(dirname "$0")/lib/common.sh"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
+# --verify changes nothing, so it runs before anything below touches the system
+if [ "${1:-}" = "--verify" ]; then
+    exec bash "${SCRIPT_DIR}/lib/verify.sh"
+fi
+
 # Ensure working tree matches git — prevent "file not found" errors
 # if git checkout left files missing (e.g. after interrupted operations)
 if git -C "${SCRIPT_DIR}" rev-parse --is-inside-work-tree &>/dev/null; then
@@ -36,8 +42,9 @@ for arg in "$@"; do
     case "$arg" in
         --resume) RESUME=true ;;
         --help|-h)
-            echo "Usage: $0 [--resume]"
+            echo "Usage: $0 [--resume | --verify]"
             echo "  --resume: continue after reboot (normally auto-detected)"
+            echo "  --verify: read-only check that the install came up"
             exit 0 ;;
     esac
 done
@@ -224,6 +231,9 @@ echo    "     Settings → Devices & Services → ESPHome → ${SATELLITE_NAME:-
 echo    "     Set voice pipeline + wake word"
 echo ""
 echo -e "  ${BLUE}4. Say 'okay nabu' — done!${NC}"
+echo ""
+echo -e "  ${BLUE}If something is not working after the reboot:${NC}"
+echo    "       ./install.sh --verify"
 echo ""
 echo -e "  ${YELLOW}  Optional modules (Snapcast, AirPlay, MPD):${NC}"
 echo    "     Coming via HA UI — see github.com/andlo/mark2-assist/issues/31"
