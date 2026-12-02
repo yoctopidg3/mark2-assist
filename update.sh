@@ -15,7 +15,7 @@
 #
 # What this script does NOT update:
 #   - /boot/firmware/config.txt (hardware config — run mark2-hardware-setup.sh)
-#   - VocalFusion kernel module (handled by mark2-vocalfusion-watchdog.service)
+#   - VocalFusion kernel module (rebuilt by DKMS on kernel updates)
 #   - Optional module configurations
 #
 # Usage:

@@ -94,7 +94,6 @@ VOCALFUSION_SRC="/usr/src/vocalfusion"
 VOCALFUSION_DRIVER_DIR="${VOCALFUSION_SRC}/driver"
 VOCALFUSION_MODULE="vocalfusion-soundcard"
 KERNEL_VERSION=$(uname -r)
-MODULE_PATH="/lib/modules/${KERNEL_VERSION}/${VOCALFUSION_MODULE}.ko"
 MODULES_LOAD_CONF="/etc/modules-load.d/vocalfusion.conf"
 EEPROM_CONFIG="/etc/default/rpi-eeprom-update"
 
@@ -126,27 +125,23 @@ create_directories() {
 system_upgrade() {
     section "System upgrade"
     # Run apt upgrade BEFORE building the VocalFusion kernel module.
-    # This ensures we build against the latest installed kernel.
-    # If a new kernel was installed, the subsequent reboot will boot into it
-    # and VocalFusion will be built against the correct version.
+    # If this installs a new kernel, the module is built for it as well as for
+    # the running one (see build_vocalfusion_driver), so the next boot has it.
     info "Running apt upgrade to ensure latest kernel is installed..."
     apt_update
     if sudo apt-get upgrade -y --no-install-recommends >> "${MARK2_LOG}" 2>&1; then
         log "System packages upgraded"
-        # Re-detect kernel version after upgrade — it may have changed
-        KERNEL_VERSION=$(uname -r)
-        MODULE_PATH="/lib/modules/${KERNEL_VERSION}/${VOCALFUSION_MODULE}.ko"
-        log "Kernel version: ${KERNEL_VERSION}"
+        log "Running kernel: ${KERNEL_VERSION}"
     else
         warn "apt upgrade had errors — check ${MARK2_LOG}"
-        warn "Continuing anyway — VocalFusion will be built against current kernel"
+        warn "Continuing anyway"
     fi
 }
 
 install_kernel_headers() {
     log "Installing kernel headers and build tools..."
     apt_install \
-        "${KERNEL_HEADERS_PKG}" build-essential git \
+        "${KERNEL_HEADERS_PKG}" build-essential git dkms \
         python3-venv python3-pip python3-dev \
         sox i2c-tools evtest
 }
@@ -172,15 +167,39 @@ build_vocalfusion_driver() {
     sudo git clone --quiet https://github.com/OpenVoiceOS/VocalFusionDriver "$VOCALFUSION_SRC" 2>/dev/null \
         || (cd "$VOCALFUSION_SRC" && sudo git pull --quiet)
 
-    info "Building vocalfusion-soundcard.ko kernel module..."
-    CPU_COUNT=$(nproc)
-    (cd "$VOCALFUSION_DRIVER_DIR" && sudo make -j"$CPU_COUNT" \
-        KDIR="/lib/modules/${KERNEL_VERSION}/build" all \
-        >> "${MARK2_LOG}" 2>&1) \
-        || die "Kernel module build failed — check ${MARK2_LOG}"
+    # Build with DKMS, using the dkms.conf the driver ships. DKMS keeps the
+    # source in /usr/src and rebuilds the module itself whenever a kernel is
+    # installed, with no network needed.
+    info "Building vocalfusion-soundcard kernel module (DKMS)..."
+    local dkms_ver dkms_src k built=0
+    dkms_ver=$(sed -n 's/^PACKAGE_VERSION="\(.*\)"/\1/p' "${VOCALFUSION_DRIVER_DIR}/dkms.conf")
+    [ -n "$dkms_ver" ] || die "No PACKAGE_VERSION in ${VOCALFUSION_DRIVER_DIR}/dkms.conf"
+    dkms_src="/usr/src/${VOCALFUSION_MODULE}-${dkms_ver}"
+    sudo rm -rf "$dkms_src"
+    sudo cp -r "$VOCALFUSION_DRIVER_DIR" "$dkms_src"
+    if ! sudo dkms status "${VOCALFUSION_MODULE}/${dkms_ver}" | grep -q .; then
+        sudo dkms add -m "$VOCALFUSION_MODULE" -v "$dkms_ver" >> "${MARK2_LOG}" 2>&1 \
+            || die "dkms add failed: check ${MARK2_LOG}"
+    fi
 
-    log "Copying kernel module..."
-    sudo cp "${VOCALFUSION_DRIVER_DIR}/${VOCALFUSION_MODULE}.ko" "$MODULE_PATH"
+    # Modules that earlier versions of this script copied in by hand
+    sudo rm -f /lib/modules/*/"${VOCALFUSION_MODULE}.ko"
+
+    # The apt upgrade above may have installed a newer kernel than the one
+    # running. Build for every installed kernel that has headers, or the
+    # microphone is dead after the reboot.
+    for k in /lib/modules/*; do
+        [ -e "$k/build" ] || continue
+        k=$(basename "$k")
+        if sudo dkms status "${VOCALFUSION_MODULE}/${dkms_ver}" -k "$k" | grep -q installed \
+            || sudo dkms install -m "$VOCALFUSION_MODULE" -v "$dkms_ver" -k "$k" >> "${MARK2_LOG}" 2>&1; then
+            log "  Module installed for kernel ${k}"
+            built=1
+        else
+            warn "  Module build failed for kernel ${k}: check ${MARK2_LOG}"
+        fi
+    done
+    [ "$built" = 1 ] || die "Kernel module was not built for any installed kernel: check ${MARK2_LOG}"
     sudo depmod -a
 
     log "Copying DTBO overlay files to boot..."
@@ -451,76 +470,17 @@ cleanup_vocalfusion_src() {
     sudo rm -rf "$VOCALFUSION_SRC"
 }
 
-install_kernel_watchdog() {
-    section "Kernel Update Watchdog"
-    log "Installing VocalFusion kernel module watchdog..."
+install_weekly_update() {
+    section "Weekly updates"
 
     MARK2_DIR="${USER_HOME}/.config/mark2"
     mkdir -p "$MARK2_DIR"
-    REBUILD_SCRIPT="${MARK2_DIR}/rebuild-vocalfusion.sh"
-
-    cat > "$REBUILD_SCRIPT" << 'SHEOF'
-#!/bin/bash
-# Rebuild VocalFusion kernel module if needed after kernel update
-set -euo pipefail
-KERNEL=$(uname -r)
-MODULE_PATH="/lib/modules/${KERNEL}/vocalfusion-soundcard.ko"
-SRC_PATH="/usr/src/vocalfusion-rebuild"
-LOG="/var/log/mark2-vocalfusion-rebuild.log"
-
-echo "[$(date)] Checking VocalFusion module for kernel ${KERNEL}" | sudo tee -a "$LOG"
-if [ -f "$MODULE_PATH" ]; then
-    echo "[$(date)] Module exists for ${KERNEL} - no rebuild needed" | sudo tee -a "$LOG"
-    exit 0
-fi
-echo "[$(date)] Module missing for ${KERNEL} - rebuilding..." | sudo tee -a "$LOG"
-
-DEBIAN_VERSION=$(. /etc/os-release && echo "${VERSION_ID:-0}")
-HEADERS_PKG=$( [ "$DEBIAN_VERSION" = "13" ] && echo "linux-headers-rpi-v8" || echo "raspberrypi-kernel-headers" )
-sudo apt-get update -qq
-sudo apt-get install -y --no-install-recommends "$HEADERS_PKG" build-essential >> "$LOG" 2>&1
-
-if [ -d "$SRC_PATH/.git" ]; then
-    (cd "$SRC_PATH" && sudo git pull --quiet)
-else
-    sudo git clone --quiet https://github.com/OpenVoiceOS/VocalFusionDriver "$SRC_PATH"
-fi
-
-(cd "${SRC_PATH}/driver" && sudo make -j"$(nproc)" KDIR="/lib/modules/${KERNEL}/build" all) 2>&1 | sudo tee -a "$LOG"
-sudo cp "${SRC_PATH}/driver/vocalfusion-soundcard.ko" "$MODULE_PATH"
-sudo depmod -a
-
-BOOT_OVERLAYS=$([ -d /boot/firmware/overlays ] && echo /boot/firmware/overlays || echo /boot/overlays)
-for f in sj201 sj201-buttons-overlay sj201-rev10-pwm-fan-overlay; do
-    for suffix in "" "-pi5"; do
-        src="${SRC_PATH}/${f}${suffix}.dtbo"
-        [ -f "$src" ] && sudo cp "$src" "${BOOT_OVERLAYS}/${f}${suffix}.dtbo"
-    done
-done
-
-echo "[$(date)] VocalFusion rebuilt for ${KERNEL}" | sudo tee -a "$LOG"
-systemctl --user restart sj201.service 2>/dev/null || true
-SHEOF
-    chmod +x "$REBUILD_SCRIPT"
-
-    sudo tee /etc/systemd/system/mark2-vocalfusion-watchdog.service > /dev/null << EOF
-[Unit]
-Description=Mark II VocalFusion kernel module watchdog
-DefaultDependencies=no
-Before=sj201.service
-After=network-online.target
-
-[Service]
-Type=oneshot
-ExecStart=${REBUILD_SCRIPT}
-RemainAfterExit=yes
-User=root
-
-[Install]
-WantedBy=multi-user.target
-EOF
+    # DKMS rebuilds the VocalFusion module when a kernel is installed. Remove
+    # the boot-time rebuild service that earlier versions of this script set up.
+    sudo systemctl disable --quiet mark2-vocalfusion-watchdog.service 2>/dev/null || true
+    sudo rm -f /etc/systemd/system/mark2-vocalfusion-watchdog.service \
+        "${MARK2_DIR}/rebuild-vocalfusion.sh"
     sudo systemctl daemon-reload
-    sudo systemctl enable --quiet mark2-vocalfusion-watchdog.service
 
     # Safe weekly update cron (Sunday 03:00)
     UPDATE_SCRIPT="${MARK2_DIR}/safe-update.sh"
@@ -558,7 +518,7 @@ SHEOF
 EOF
     sudo chmod 644 /etc/cron.d/mark2-updates
 
-    log "Kernel watchdog installed - VocalFusion auto-rebuilds after kernel updates"
+    log "DKMS rebuilds the VocalFusion module after kernel updates"
     log "Safe weekly updates scheduled: Sunday 03:00"
 }
 
@@ -584,7 +544,7 @@ download_sj201_firmware
 create_sj201_service
 configure_wireplumber
 cleanup_vocalfusion_src
-install_kernel_watchdog
+install_weekly_update
 
 # Boot splash — installed here so it is active from first reboot onwards
 log "Installing boot splash (Plymouth)..."
