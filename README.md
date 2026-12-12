@@ -253,6 +253,14 @@ Read-only: checks the kernel module, the SJ201 sound card, the amplifier, the
 audio and LED services and, once the satellite is installed, PipeWire and LVA.
 It stops nothing and plays nothing, and exits non-zero if a check fails.
 
+### Hardware self-test
+```bash
+./install.sh --selftest
+```
+Unattended: plays three tones and checks the microphones hear them, spins the
+fan and listens for it, cycles the LED ring and takes one camera frame.
+Exits non-zero on failure. See [docs/INSTALL_SH.md](docs/INSTALL_SH.md).
+
 ### Hardware test
 ```bash
 ./mark2-hardware-test.sh

@@ -49,6 +49,20 @@ sudoers rule and does not touch the working tree. Hardware checks always run;
 the PipeWire and LVA checks run once `lva.service` exists, and use the audio
 device names from that unit file.
 
+## Hardware self-test
+
+```bash
+./install.sh --selftest [--json results.json] [--skip audio,fan,leds,camera]
+```
+
+Runs `lib/selftest.sh`, an active test that asks no questions, so it can run
+over SSH or unattended. It stops PipeWire and LVA while it runs and restores
+them afterwards. The speaker plays three tones that the microphones must hear;
+the fan is switched on and the microphones must hear it; the LED ring cycles
+red, green, blue and white while the PWM block is checked for the fan overlay
+conflict; the camera takes one frame that must not be blank. Exits non-zero
+if anything fails. Takes about a minute and a half on a Pi 4.
+
 ## Progress tracking
 
 Progress is stored in `~/.config/mark2/install-progress` (one file per step).
