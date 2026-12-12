@@ -3,8 +3,8 @@
 # The SJ201 fan is active-low: pin low = fan on, pin high = fan off.
 # Replaces the kernel pwm-fan overlay, which shares the PWM block with the
 # LED ring (GPIO12) and corrupts its data stream.
-ON_C=${ON_C:-55}     # fan on at or above this (deg C)
-OFF_C=${OFF_C:-45}   # fan off at or below this
+ON_C=${ON_C:-65}     # fan on at or above this (deg C)
+OFF_C=${OFF_C:-55}   # fan off at or below this
 PIN=13
 fan_on()  { pinctrl set $PIN op dl; }
 fan_off() { pinctrl set $PIN op dh; }

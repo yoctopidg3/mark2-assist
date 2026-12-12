@@ -397,7 +397,7 @@ WantedBy=multi-user.target
 EOF
     sudo systemctl daemon-reload
     sudo systemctl enable mark2-fan.service 2>/dev/null
-    log "Fan service installed (on at 55C, off at 45C)"
+    log "Fan service installed (on at 65C, off at 55C)"
 }
 
 create_sj201_service() {
