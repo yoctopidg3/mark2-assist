@@ -7,6 +7,7 @@
 # Usage:
 #   ./install.sh
 #   ./install.sh --verify   read-only check of a finished install (lib/verify.sh)
+#   ./install.sh --selftest active hardware test, no prompts (lib/selftest.sh)
 #
 # Steps:
 #   1. mark2-hardware-setup.sh  → SJ201 drivers, clocks, PipeWire profile
@@ -30,6 +31,11 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 if [ "${1:-}" = "--verify" ]; then
     exec bash "${SCRIPT_DIR}/lib/verify.sh"
 fi
+# --selftest plays tones and drives the fan and LEDs, but installs nothing
+if [ "${1:-}" = "--selftest" ]; then
+    shift
+    exec bash "${SCRIPT_DIR}/lib/selftest.sh" "$@"
+fi
 
 # Ensure working tree matches git — prevent "file not found" errors
 # if git checkout left files missing (e.g. after interrupted operations)
@@ -42,9 +48,10 @@ for arg in "$@"; do
     case "$arg" in
         --resume) RESUME=true ;;
         --help|-h)
-            echo "Usage: $0 [--resume | --verify]"
+            echo "Usage: $0 [--resume | --verify | --selftest]"
             echo "  --resume: continue after reboot (normally auto-detected)"
             echo "  --verify: read-only check that the install came up"
+            echo "  --selftest: play tones, spin the fan, light the LEDs, take a camera frame"
             exit 0 ;;
     esac
 done
